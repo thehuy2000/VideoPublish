@@ -1,9 +1,10 @@
 import { useState, type DragEvent, type ReactNode } from "react";
 import type { AppState, VideoFile } from "../app/api.ts";
 import { spreadSlots } from "../core/slots.ts";
-import { PLATFORM_NAMES, PLATFORMS, type Platform, type Privacy } from "../core/types.ts";
+import { PLATFORM_NAMES, PLATFORMS, type FacebookFormat, type Platform, type Privacy } from "../core/types.ts";
 import {
   countCharacters,
+  isYouTubeShort,
   TIKTOK_CAPTION_LIMIT,
   validateDraft,
   YOUTUBE_DESCRIPTION_LIMIT,
@@ -53,8 +54,9 @@ export function Composer({ state, drafts, setDrafts, run, onQueued, onOpenSettin
       setDrafts((current) => {
         const known = new Set(current.map((draft) => draft.file));
         const targets = defaultTargets(current.at(-1), state);
+        const format = current.at(-1)?.facebookFormat ?? "video";
         const added = videos.filter((video) => !known.has(video.file));
-        return [...current, ...added.map((video) => newDraft(video, targets))];
+        return [...current, ...added.map((video) => newDraft(video, targets, format))];
       });
     });
     setReading(false);
@@ -165,7 +167,12 @@ export function Composer({ state, drafts, setDrafts, run, onQueued, onOpenSettin
                   aria-current={draft === selected ? "true" : undefined}
                   onClick={() => setSelectedId(draft.id)}
                 >
-                  <video src={`media://video/${draft.fingerprint}#t=0.5`} preload="metadata" muted />
+                  <video
+                    src={`media://video/${draft.fingerprint}#t=0.5`}
+                    preload="metadata"
+                    muted
+                    onLoadedMetadata={({ currentTarget: video }) => change(draft.id, readShape(video))}
+                  />
                   <span className="grow">
                     <span className="name">{draft.title || draft.name}</span>
                     <span className="meta">
@@ -218,6 +225,7 @@ export function Composer({ state, drafts, setDrafts, run, onQueued, onOpenSettin
               youtube: selected.youtube,
               tiktok: selected.tiktok,
               facebook: selected.facebook,
+              facebookFormat: selected.facebookFormat,
               privacy: selected.privacy,
               madeForKids: selected.madeForKids,
               syntheticMedia: selected.syntheticMedia,
@@ -280,16 +288,23 @@ function Editor(props: EditorProps) {
       {PLATFORM_NAMES[key]}
     </label>
   );
+  const facebookFormat = (format: FacebookFormat, label: string) => (
+    <label className="check">
+      <input
+        type="radio"
+        name="facebookFormat"
+        checked={draft.facebookFormat === format}
+        onChange={() => onChange({ facebookFormat: format })}
+      />
+      {label}
+    </label>
+  );
   return (
     <section className="editor">
       <div className="preview">
         <video
           src={`media://video/${draft.fingerprint}`}
           controls
-          onLoadedMetadata={(event) => {
-            const { duration } = event.currentTarget;
-            if (Number.isFinite(duration) && duration !== draft.duration) onChange({ duration });
-          }}
         />
         <p className="meta">
           {draft.name}
@@ -352,6 +367,7 @@ function Editor(props: EditorProps) {
         {draft.youtube && (
           <fieldset>
             <legend>YouTube</legend>
+            <p className="hint">{describeYouTubeKind(isYouTubeShort(draft))}</p>
             <Field label="Tiêu đề" count={countCharacters(draft.title)} limit={YOUTUBE_TITLE_LIMIT}>
               <input value={draft.title} onChange={(event) => onChange({ title: event.target.value })} />
             </Field>
@@ -423,6 +439,15 @@ function Editor(props: EditorProps) {
         {draft.facebook && (
           <fieldset>
             <legend>Facebook</legend>
+            <div className="row">
+              {facebookFormat("video", "Video")}
+              {facebookFormat("reel", "Reels")}
+            </div>
+            <p className="hint">
+              {draft.facebookFormat === "reel"
+                ? "Reels cần video dọc 9:16, dài từ 3 đến 90 giây."
+                : "Từ năm 2025 Facebook chuyển dần mọi video mới thành Reels, nên video đăng kiểu này vẫn có thể hiện như Reels."}
+            </p>
             <Field label="Mô tả">
               <textarea
                 rows={4}
@@ -541,7 +566,23 @@ function defaultTargets(previous: Draft | undefined, { accounts, simulate }: App
   };
 }
 
-function newDraft(video: VideoFile, targets: Targets): Draft {
+function readShape(video: HTMLVideoElement): Partial<Draft> {
+  const { duration, videoWidth: width, videoHeight: height } = video;
+  return {
+    ...(Number.isFinite(duration) && { duration }),
+    ...(width > 0 && height > 0 && { width, height }),
+  };
+}
+
+function describeYouTubeKind(short: boolean | null): string {
+  const rule = "YouTube tự xếp loại, ứng dụng không chọn thay được";
+  if (short === null) return `Video dọc hoặc vuông dài đến 3 phút sẽ là Shorts, còn lại là video thường. ${rule}.`;
+  return short
+    ? `Sẽ lên dạng Shorts, vì là video dọc hoặc vuông dài không quá 3 phút. ${rule}.`
+    : `Sẽ lên dạng video thường, vì là video ngang hoặc dài hơn 3 phút. ${rule}.`;
+}
+
+function newDraft(video: VideoFile, targets: Targets, facebookFormat: FacebookFormat): Draft {
   return {
     id: crypto.randomUUID(),
     file: video.file,
@@ -549,11 +590,14 @@ function newDraft(video: VideoFile, targets: Targets): Draft {
     size: video.size,
     fingerprint: video.fingerprint,
     duration: null,
+    width: null,
+    height: null,
     ...targets,
     title: video.name.replace(/\.[^.]+$/, ""),
     description: "",
     caption: "",
     facebookText: "",
+    facebookFormat,
     privacy: "public",
     madeForKids: false,
     syntheticMedia: false,

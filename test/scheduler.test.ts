@@ -53,6 +53,7 @@ function setup(t: TestContext) {
           privacy: "private",
           madeForKids: false,
           syntheticMedia: false,
+          format: "video",
           publishAt: null,
           simulated: false,
           ...changes,

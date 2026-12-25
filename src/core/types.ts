@@ -1,5 +1,7 @@
 export type Platform = "youtube" | "tiktok" | "facebook";
 export type Privacy = "private" | "unlisted" | "public";
+/** Đăng lên Facebook dưới dạng video thường hay Reels. */
+export type FacebookFormat = "video" | "reel";
 
 export const PLATFORM_NAMES: Record<Platform, string> = {
   youtube: "YouTube",
@@ -40,6 +42,8 @@ export interface Post {
   privacy: Privacy;
   madeForKids: boolean;
   syntheticMedia: boolean;
+  /** Chỉ dùng cho Facebook. Các nơi khác luôn là "video". */
+  format: FacebookFormat;
   /** Giờ hẹn, mili giây. null = đăng ngay. */
   publishAt: number | null;
   status: PostStatus;
@@ -66,6 +70,7 @@ export type NewPost = Pick<
   | "privacy"
   | "madeForKids"
   | "syntheticMedia"
+  | "format"
   | "publishAt"
   | "simulated"
 >;

@@ -37,6 +37,8 @@ Không nên dùng cách giả lập trình duyệt để đăng TikTok tự đ�
 
 Bổ sung 25/12/2026 theo yêu cầu. Facebook gần với YouTube hơn TikTok: tự động hoàn toàn và [tự giữ giờ hẹn](https://developers.facebook.com/docs/graph-api/reference/page/videos/), từ 10 phút đến 6 tháng. Hai giới hạn: chỉ đăng lên Trang, không đăng lên trang cá nhân, và ứng dụng phải ở chế độ Live thì người khác mới thấy bài.
 
+Có tùy chọn Video hoặc [Reels](https://developers.facebook.com/docs/video-api/guides/reels-publishing) cho từng bài. Từ năm 2025 Facebook [chuyển dần mọi video mới thành Reels](https://about.fb.com/news/2025/06/making-it-easier-create-videos-facebook/), nên cần thử với Trang thật xem hai lựa chọn khác nhau thế nào. YouTube không có tùy chọn tương tự: video dọc hoặc vuông dài đến 3 phút [tự động là Shorts](https://support.google.com/youtube/answer/15424877?hl=en).
+
 ## Tính năng
 
 ### Bản đầu

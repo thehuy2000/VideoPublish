@@ -26,11 +26,19 @@ export interface FacebookUpload {
   end: number;
 }
 
+/** Reels tải theo giao thức khác: một lần gửi, đứt thì gửi tiếp từ byte Facebook đã nhận. */
+export interface ReelUpload {
+  videoId: string;
+  uploadUrl: string;
+}
+
 export interface FacebookVideoState {
   published: boolean;
   scheduled: boolean;
   /** "processing", "ready", "error"… */
   encoding: string;
+  /** Lý do Facebook không xử lý được, nếu có. */
+  error?: string;
 }
 
 export interface FacebookOptions {
@@ -195,6 +203,116 @@ export async function publishFacebookVideo(
   if (!reply.success) throw new Error("Facebook không xác nhận đã nhận video.");
 }
 
+/** Tải hết dữ liệu Reels lên nhưng chưa đăng. Gọi publishFacebookReel để đăng. */
+export async function uploadFacebookReel(
+  page: FacebookPage,
+  path: string,
+  previous: ReelUpload | null,
+  options: Omit<FacebookOptions, "onUpload"> & { onUpload?: (upload: ReelUpload) => void } = {},
+): Promise<ReelUpload> {
+  const { graphUrl = GRAPH_URL, retryDelayMs = 1000, signal } = options;
+  const file = await openVideo(path);
+
+  const begin = async (): Promise<ReelUpload> => {
+    const reply = await post<{ video_id: string; upload_url: string }>(
+      `${graphUrl}/${page.id}/video_reels`,
+      page.token,
+      { upload_phase: "start" },
+      signal,
+    );
+    const started = { videoId: reply.video_id, uploadUrl: reply.upload_url };
+    options.onUpload?.(started);
+    return started;
+  };
+
+  let upload = previous ?? (await begin());
+  let resuming = previous !== null;
+  let failures = 0;
+  while (true) {
+    try {
+      const offset =
+        resuming || failures > 0 ? await getReceivedBytes(page.token, upload.videoId, graphUrl) : 0;
+      if (offset < file.size) await sendReel(page.token, upload.uploadUrl, file, offset, options);
+      options.onProgress?.(file.size, file.size);
+      return upload;
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (isRetryable(error) && ++failures < MAX_FAILURES_IN_A_ROW) {
+        await sleep(retryDelayMs * 2 ** (failures - 1));
+        signal?.throwIfAborted();
+      } else if (resuming && error instanceof ApiError && error.code !== "190" && !isRetryable(error)) {
+        resuming = false; // Phiên cũ đã hết hạn. Chưa đăng gì nên tải lại từ đầu là an toàn.
+        failures = 0;
+        upload = await begin();
+      } else {
+        throw error;
+      }
+    }
+  }
+}
+
+async function getReceivedBytes(token: string, videoId: string, graphUrl: string): Promise<number> {
+  const { status } = await call<{ status?: { uploading_phase?: { bytes_transfered?: number } } }>(
+    `${graphUrl}/${videoId}?fields=status`,
+    token,
+  );
+  return Number(status?.uploading_phase?.bytes_transfered ?? 0); // Facebook viết sai chính tả tên này.
+}
+
+async function sendReel(
+  token: string,
+  url: string,
+  file: Blob,
+  offset: number,
+  { signal, onProgress }: Pick<FacebookOptions, "signal" | "onProgress">,
+): Promise<void> {
+  let sent = offset;
+  const rest = file.slice(offset);
+  const counter = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      sent += chunk.length;
+      onProgress?.(sent, file.size);
+      controller.enqueue(chunk);
+    },
+  });
+  await call(url, undefined, {
+    method: "POST",
+    headers: {
+      Authorization: `OAuth ${token}`,
+      offset: String(offset),
+      file_size: String(file.size),
+      "Content-Type": "application/octet-stream",
+      "Content-Length": String(rest.size),
+    },
+    body: rest.stream().pipeThrough(counter),
+    duplex: "half",
+    signal,
+  });
+}
+
+/** @param publishAt giờ Facebook tự đăng, hoặc null để đăng ngay */
+export async function publishFacebookReel(
+  page: FacebookPage,
+  upload: ReelUpload,
+  description: string,
+  publishAt: number | null,
+  { graphUrl = GRAPH_URL, signal }: FacebookOptions = {},
+): Promise<void> {
+  const reply = await post<{ success?: boolean }>(
+    `${graphUrl}/${page.id}/video_reels`,
+    page.token,
+    {
+      upload_phase: "finish",
+      video_id: upload.videoId,
+      description,
+      video_state: publishAt === null ? "PUBLISHED" : "SCHEDULED",
+      ...(publishAt !== null && { scheduled_publish_time: String(Math.floor(publishAt / 1000)) }),
+    },
+    signal,
+  );
+  if (!reply.success) throw new Error("Facebook không xác nhận đã nhận Reels.");
+}
+
 /** Trả về null nếu video không còn trên Facebook. */
 export async function getFacebookVideo(
   token: string,
@@ -205,12 +323,19 @@ export async function getFacebookVideo(
     const video = await call<{
       published?: boolean;
       scheduled_publish_time?: string | number;
-      status?: { video_status?: string };
+      status?: {
+        video_status?: string;
+        processing_phase?: { status?: string; error?: { message?: string } };
+        publishing_phase?: { publish_status?: string };
+      };
     }>(`${graphUrl}/${videoId}?fields=published,scheduled_publish_time,status`, token);
+    const { video_status: encoding = "", processing_phase: processing, publishing_phase: publishing } =
+      video.status ?? {};
     return {
-      published: video.published === true,
-      scheduled: Boolean(video.scheduled_publish_time),
-      encoding: video.status?.video_status ?? "",
+      published: video.published === true || publishing?.publish_status === "published",
+      scheduled: Boolean(video.scheduled_publish_time) || publishing?.publish_status === "scheduled",
+      encoding: processing?.status === "error" ? "error" : encoding,
+      error: processing?.error?.message,
     };
   } catch (error) {
     // Mã 100 với mã phụ 33: đối tượng không tồn tại.
@@ -251,19 +376,27 @@ function post<T>(
   return call<T>(url, token, { method: "POST", body, signal });
 }
 
-async function call<T>(url: string, token?: string, init: RequestInit = {}): Promise<T> {
+/** Kiểu của trình duyệt thiếu duplex, thứ Node đòi phải có khi gửi dữ liệu dạng luồng. */
+type CallInit = RequestInit & { duplex?: "half" };
+
+async function call<T>(url: string, token?: string, init: CallInit = {}): Promise<T> {
   const response = await fetch(url, {
     ...init,
-    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    headers: token ? { Authorization: `Bearer ${token}` } : init.headers,
   });
   const text = await response.text();
-  let body: { error?: GraphError } & T;
+  let body: { error?: GraphError; debug_info?: UploadError } & T;
   try {
     body = JSON.parse(text);
   } catch {
     throw new ApiError("Facebook", response.status, "invalid_response", text.slice(0, 200));
   }
   if (response.ok && !body.error) return body;
+  if (body.debug_info) {
+    // Máy chủ nhận file Reels báo lỗi theo dạng riêng.
+    const { type = "error", message = "lỗi không rõ", retriable } = body.debug_info;
+    throw new ApiError("Facebook", response.status, type, message, retriable);
+  }
 
   const { code, error_subcode: subcode, error_data: data, ...error } = body.error ?? {};
   if (data?.start_offset !== undefined && data.end_offset !== undefined) {
@@ -276,6 +409,12 @@ async function call<T>(url: string, token?: string, init: RequestInit = {}): Pro
     error.error_user_msg ?? error.message ?? "lỗi không rõ",
     error.is_transient,
   );
+}
+
+interface UploadError {
+  type?: string;
+  message?: string;
+  retriable?: boolean;
 }
 
 interface GraphError {

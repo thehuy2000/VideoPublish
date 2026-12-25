@@ -121,8 +121,8 @@ function start(): void {
       const files = new Set((await videos.read(drafts.map((draft) => draft.file))).map(({ file }) => file));
       return drafts
         .filter((draft) => files.has(draft.file))
-        // Bài soạn từ phiên bản chưa có Facebook thiếu hai trường này.
-        .map((draft) => ({ ...draft, facebook: draft.facebook ?? false, facebookText: draft.facebookText ?? "" }));
+        // Bài soạn từ phiên bản cũ thiếu những trường được thêm sau.
+        .map((draft) => ({ ...NEW_DRAFT_FIELDS, ...draft }));
     },
     saveDrafts: (drafts) => store.setSetting("drafts", JSON.stringify(drafts)),
     enqueue(drafts) {
@@ -146,7 +146,9 @@ function start(): void {
       await shell.openExternal(
         post.platform === "youtube"
           ? `https://studio.youtube.com/video/${first}/edit`
-          : `https://www.facebook.com/${first}/videos/${second}`,
+          : post.format === "reel"
+            ? `https://www.facebook.com/reel/${second}`
+            : `https://www.facebook.com/${first}/videos/${second}`,
       );
     },
     showPostFile(id) {
@@ -203,6 +205,14 @@ function start(): void {
   });
 }
 
+const NEW_DRAFT_FIELDS = {
+  facebook: false,
+  facebookText: "",
+  facebookFormat: "video",
+  width: null,
+  height: null,
+} satisfies Partial<Draft>;
+
 function toPosts(draft: Draft, simulated: boolean): NewPost[] {
   const shared = {
     file: draft.file,
@@ -211,6 +221,7 @@ function toPosts(draft: Draft, simulated: boolean): NewPost[] {
     privacy: draft.privacy,
     madeForKids: draft.madeForKids,
     syntheticMedia: draft.syntheticMedia,
+    format: "video" as const,
     publishAt: draft.publishAt,
     simulated,
   };
@@ -219,7 +230,13 @@ function toPosts(draft: Draft, simulated: boolean): NewPost[] {
   if (draft.tiktok) posts.push({ ...shared, platform: "tiktok", description: draft.caption });
   if (draft.facebook) {
     // Bài trên Trang luôn công khai.
-    posts.push({ ...shared, platform: "facebook", description: draft.facebookText, privacy: "public" });
+    posts.push({
+      ...shared,
+      platform: "facebook",
+      description: draft.facebookText,
+      privacy: "public",
+      format: draft.facebookFormat,
+    });
   }
   return posts;
 }

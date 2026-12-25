@@ -1,8 +1,9 @@
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import type { NewPost, Platform, Post, PostStatus } from "./types.ts";
 
-const SCHEMA_VERSION = 1;
-const SCHEMA = `
+/** Mỗi phần tử nâng dữ liệu lên một phiên bản. Chỉ thêm vào cuối, không sửa phần tử cũ. */
+const MIGRATIONS = [
+  `
   CREATE TABLE posts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     platform TEXT NOT NULL,
@@ -27,7 +28,9 @@ const SCHEMA = `
   CREATE INDEX posts_status ON posts (status);
   CREATE INDEX posts_fingerprint ON posts (fingerprint);
   CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-`;
+`,
+  "ALTER TABLE posts ADD COLUMN format TEXT NOT NULL DEFAULT 'video'",
+];
 
 const NEW_POST_COLUMNS = [
   "platform",
@@ -38,6 +41,7 @@ const NEW_POST_COLUMNS = [
   "privacy",
   "madeForKids",
   "syntheticMedia",
+  "format",
   "publishAt",
   "simulated",
 ] as const satisfies readonly (keyof NewPost)[];
@@ -53,13 +57,13 @@ export class Store {
     const { user_version: version } = this.db.prepare("PRAGMA user_version").get() as {
       user_version: number;
     };
-    if (version > SCHEMA_VERSION) {
+    if (version > MIGRATIONS.length) {
       throw new Error("Dữ liệu được tạo bởi phiên bản mới hơn. Hãy cập nhật ứng dụng.");
     }
-    if (version === 0) {
+    if (version < MIGRATIONS.length) {
       this.transaction(() => {
-        this.db.exec(SCHEMA);
-        this.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+        for (const migration of MIGRATIONS.slice(version)) this.db.exec(migration);
+        this.db.exec(`PRAGMA user_version = ${MIGRATIONS.length}`);
       });
     }
   }

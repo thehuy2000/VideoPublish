@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { rm } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fingerprint } from "../src/core/fingerprint.ts";
@@ -17,9 +18,27 @@ const post: NewPost = {
   privacy: "public",
   madeForKids: false,
   syntheticMedia: true,
+  format: "video",
   publishAt: 123,
   simulated: false,
 };
+
+test("nâng cấp dữ liệu của phiên bản trước khi có Reels", async () => {
+  const path = join(dirname(await tempFile("x", Buffer.alloc(0))), "data.db");
+  const old = new Store(path);
+  old.addPosts([post], 5);
+  old.close();
+  const db = new DatabaseSync(path);
+  db.exec("ALTER TABLE posts DROP COLUMN format; PRAGMA user_version = 1");
+  db.close();
+
+  const upgraded = new Store(path);
+  assert.equal(upgraded.getPost(1)?.title, post.title);
+  assert.equal(upgraded.getPost(1)?.format, "video");
+  upgraded.addPosts([{ ...post, platform: "facebook", format: "reel" }], 6);
+  assert.equal(upgraded.getPost(2)?.format, "reel");
+  upgraded.close();
+});
 
 test("dữ liệu còn nguyên sau khi mở lại", async () => {
   const dir = dirname(await tempFile("x", Buffer.alloc(0)));

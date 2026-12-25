@@ -85,7 +85,7 @@ function Row(props: { post: PostView; state: AppState; run: Run; onEdit: () => v
     <li className="post">
       <div className="grow">
         <div className="name">
-          <span className="platform">{PLATFORM_NAMES[post.platform]}</span> {post.title}
+          <span className="platform">{placeName(post)}</span> {post.title}
           {post.simulated && <span className="tag">Mô phỏng</span>}
         </div>
         <div className={needsAttention(post) ? "status attention" : "status"}>
@@ -139,6 +139,9 @@ function Row(props: { post: PostView; state: AppState; run: Run; onEdit: () => v
   );
 }
 
+const placeName = ({ platform, format }: PostView) =>
+  format === "reel" ? "Facebook Reels" : PLATFORM_NAMES[platform];
+
 function removeLabel(post: PostView): string {
   // Xóa ở đây không gỡ được video đã nằm trên nền tảng.
   if (post.remoteId) return `Xóa khỏi danh sách, vẫn còn trên ${PLATFORM_NAMES[post.platform]}`;
@@ -185,7 +188,7 @@ function EditDialog({ post, run, onClose }: { post: PostView; run: Run; onClose:
   const problems = {
     youtube: () => validateYouTubeVideo({ title, description }),
     tiktok: () => validateTikTokCaption(description),
-    facebook: () => validateFacebookTime(publishAt),
+    facebook: () => validateFacebookTime(publishAt, post.format),
   }[post.platform]();
   if (publishAt !== null && publishAt <= Date.now()) problems.push("Giờ hẹn phải ở tương lai.");
 
@@ -200,7 +203,7 @@ function EditDialog({ post, run, onClose }: { post: PostView; run: Run; onClose:
           );
         }}
       >
-        <h2>Sửa bài {PLATFORM_NAMES[post.platform]}</h2>
+        <h2>Sửa bài {placeName(post)}</h2>
         {isYouTube && (
           <Field label="Tiêu đề" count={countCharacters(title)} limit={YOUTUBE_TITLE_LIMIT}>
             <input value={title} onChange={(event) => setTitle(event.target.value)} />

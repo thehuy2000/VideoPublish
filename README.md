@@ -48,7 +48,7 @@ Mỗi nơi đăng cần một bộ khóa do bạn tự đăng ký, miễn phí. 
 Khi có nhiều video:
 
 - **Rải lịch** tự chia giờ đăng, ví dụ mỗi ngày 2 video lúc 11:00 và 19:00.
-- **Dùng nơi đăng, quyền xem và khai báo này cho mọi video** chép các lựa chọn đó sang những video còn lại. Tiêu đề và mô tả vẫn giữ riêng.
+- **Dùng nơi đăng, quyền xem và khai báo này cho mọi video** chép các lựa chọn đó, cả Video hay Reels, sang những video còn lại. Tiêu đề và mô tả vẫn giữ riêng.
 
 ### Mỗi nơi đăng một cách khác nhau
 
@@ -57,7 +57,12 @@ Khi có nhiều video:
 | Cách đăng | Tự động | Gửi vào hộp thư TikTok, bạn bấm đăng trên điện thoại | Tự động, công khai lên Trang |
 | Khi hẹn giờ | Tải lên trước, YouTube tự công khai | Đến giờ mới gửi | Tải lên trước, Facebook tự đăng |
 | Máy có cần bật đúng giờ? | Không, nếu đã tải lên xong | Có, và ứng dụng phải đang chạy | Không, nếu đã tải lên xong. Hẹn dưới 11 phút thì có |
-| Giới hạn | Tiêu đề 100 ký tự, mô tả 5.000 ký tự | Mô tả 2.200 ký tự, video đến 10 phút và 4 GB | Hẹn trước tối đa 6 tháng |
+| Giới hạn | Tiêu đề 100 ký tự, mô tả 5.000 ký tự | Mô tả 2.200 ký tự, video đến 10 phút và 4 GB | Hẹn trước tối đa 6 tháng, Reels 29 ngày |
+
+### Shorts và Reels
+
+- **YouTube Shorts:** YouTube tự xếp loại, ứng dụng không chọn thay được. Video dọc hoặc vuông dài đến 3 phút là Shorts, còn lại là video thường. **Soạn bài** cho biết trước video sẽ thuộc loại nào.
+- **Facebook Reels:** chọn **Video** hoặc **Reels** cho từng bài. Reels cần video dọc 9:16, từ 540 × 960 trở lên, dài 3 đến 90 giây. Facebook đang chuyển dần mọi video mới thành Reels, nên bài đăng dạng Video vẫn có thể hiện như Reels.
 
 ### Hoàn tất bài TikTok
 

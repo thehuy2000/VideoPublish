@@ -3,11 +3,14 @@ import { LoginRequiredError } from "../core/oauth.ts";
 import type { Post } from "../core/types.ts";
 import {
   getFacebookVideo,
+  publishFacebookReel,
   publishFacebookVideo,
+  uploadFacebookReel,
   uploadFacebookVideo,
   type FacebookOptions,
   type FacebookPage,
   type FacebookUpload,
+  type ReelUpload,
 } from "./facebook.ts";
 import type { Outcome, PublishContext, Publisher } from "./publisher.ts";
 
@@ -17,11 +20,11 @@ const LATE_GRACE_MS = 10 * 60_000;
 const PUBLISH_DEADLINE_MS = 24 * 60 * 60_000;
 const WAIT_STEP_MS = 1000;
 
-interface Resume extends FacebookUpload {
+type Resume = (FacebookUpload | ReelUpload) & {
   pageId: string;
   /** Đã gửi lệnh đăng, nhưng chưa chắc Facebook đã nhận. */
   finishing?: boolean;
-}
+};
 
 export interface FacebookAccount {
   isReady(): boolean;
@@ -58,14 +61,29 @@ export class FacebookPublisher implements Publisher {
         if (video?.scheduled) return { status: "scheduled", remoteId: remoteId(saved.videoId) };
       }
 
-      const save = (upload: FacebookUpload, finishing = false) =>
+      const save = (upload: FacebookUpload | ReelUpload, finishing = false) =>
         context.saveResume(JSON.stringify({ ...upload, pageId: page.id, finishing } satisfies Resume));
       const options = { ...this.options, signal: context.signal };
-      const upload = await uploadFacebookVideo(page, post.file, savedPage ? saved : null, {
-        ...options,
-        onProgress: context.onProgress,
-        onUpload: save,
-      });
+      const uploadOptions = { ...options, onProgress: context.onProgress, onUpload: save };
+      const previous = savedPage ? saved : null;
+
+      let videoId: string;
+      let finish: (publishAt: number | null) => Promise<void>;
+      if (post.format === "reel") {
+        const upload = await uploadFacebookReel(page, post.file, previous as ReelUpload | null, uploadOptions);
+        videoId = upload.videoId;
+        finish = (publishAt) => {
+          save(upload, true);
+          return publishFacebookReel(page, upload, post.description, publishAt, options);
+        };
+      } else {
+        const upload = await uploadFacebookVideo(page, post.file, previous as FacebookUpload | null, uploadOptions);
+        videoId = upload.videoId;
+        finish = (publishAt) => {
+          save(upload, true);
+          return publishFacebookVideo(page, upload, post.description, publishAt, options);
+        };
+      }
 
       let publishAt = post.publishAt;
       if (publishAt !== null && publishAt - this.now() < MIN_SCHEDULE_MS) {
@@ -77,9 +95,8 @@ export class FacebookPublisher implements Publisher {
         if (this.now() - publishAt > LATE_GRACE_MS) return { status: "missed" };
         publishAt = null;
       }
-      save(upload, true);
       try {
-        await publishFacebookVideo(page, upload, post.description, publishAt, options);
+        await finish(publishAt);
       } catch (error) {
         // Bị từ chối hẳn thì chắc chắn chưa đăng. Lần thử sau phải tải lại từ đầu.
         if (error instanceof ApiError && !isRetryable(error)) context.saveResume(null);
@@ -87,7 +104,7 @@ export class FacebookPublisher implements Publisher {
       }
       return {
         status: publishAt === null ? "processing" : "scheduled",
-        remoteId: remoteId(upload.videoId),
+        remoteId: remoteId(videoId),
       };
     });
   }
@@ -101,7 +118,8 @@ export class FacebookPublisher implements Publisher {
       const video = await getFacebookVideo(page.token, videoId, this.options.graphUrl);
       if (!video) return { status: "failed", error: "Video không còn trên Facebook." };
       if (video.encoding === "error") {
-        return { status: "failed", error: "Facebook không xử lý được video này." };
+        const reason = video.error ? ` Lý do: ${video.error}` : "";
+        return { status: "failed", error: `Facebook không xử lý được video này.${reason}` };
       }
       if (video.published && video.encoding !== "processing") return { status: "done" };
       if (now - (post.publishAt ?? post.createdAt) > PUBLISH_DEADLINE_MS) {
